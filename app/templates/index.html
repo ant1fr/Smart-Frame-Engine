@@ -441,6 +441,8 @@
                 <span class="text-xs w-5 text-slate-500" x-text="i + 1"></span>
                 <select class="input" x-model="v.profile"><template x-for="p in profiles"><option :value="p" x-text="p"></option></template></select>
                 <select class="input" x-model="v.dither"><template x-for="d in dithers"><option :value="d" x-text="d"></option></template></select>
+                <input type="number" class="input !w-24" min="0.5" max="1.8" step="0.05" placeholder="Color" title="Photo color (empty = saved setting)" :aria-label="'Photo color of variant ' + (i + 1)" x-model="v.photo_saturation" x-show="lab.template === 'none'">
+                <input type="number" class="input !w-24" min="0.5" max="1.5" step="0.05" placeholder="Contrast" title="Photo contrast (empty = saved setting)" :aria-label="'Photo contrast of variant ' + (i + 1)" x-model="v.photo_contrast" x-show="lab.template === 'none'">
                 <button type="button" class="btn !px-2" @click="lab.variants.splice(i, 1)" x-show="lab.variants.length > 1" aria-label="Remove variant">✕</button>
               </div>
             </template>
@@ -778,6 +780,20 @@
                 <label class="field"><span>Dithering</span>
                   <select class="input" x-model="draft.eink.dither"><template x-for="d in dithers"><option :value="d" x-text="ditherLabel(d)"></option></template></select>
                 </label>
+              </div>
+              <div class="space-y-2" x-show="['auto', 'photo', 'soft', 'vivid'].includes(draft.eink.profile)">
+                <div class="grid sm:grid-cols-2 gap-x-6 gap-y-3">
+                  <label class="field"><span>Photo color <span class="tabular-nums text-slate-500 dark:text-slate-400" x-text="Number(draft.eink.photo_saturation).toFixed(2)"></span></span>
+                    <input type="range" class="w-full" min="0.5" max="1.8" step="0.05" x-model.number="draft.eink.photo_saturation">
+                  </label>
+                  <label class="field"><span>Photo contrast <span class="tabular-nums text-slate-500 dark:text-slate-400" x-text="Number(draft.eink.photo_contrast).toFixed(2)"></span></span>
+                    <input type="range" class="w-full" min="0.5" max="1.5" step="0.05" x-model.number="draft.eink.photo_contrast">
+                  </label>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                  <p class="text-xs text-slate-500 dark:text-slate-400">Photos only: posters, album covers, title cards and black-and-white photos are not affected. Applies from the next photo; compare values in the Playground first.</p>
+                  <button type="button" class="btn ml-auto" @click="draft.eink.photo_saturation = 1; draft.eink.photo_contrast = 1">Neutral (1.00)</button>
+                </div>
               </div>
               <div class="grid sm:grid-cols-2 gap-x-6 gap-y-3" x-show="draft.eink.profile === 'official'">
                 <template x-for="k in ['brightness', 'contrast', 'saturation', 'sharpness']" :key="k">
@@ -1314,14 +1330,28 @@
         form.append("file", this.lab.file);
         form.append("template", this.lab.template);
         if (this.lab.fit && this.lab.template === "none") form.append("fit", this.lab.fit);
-        form.append("variants", JSON.stringify(this.lab.variants));
+        // Empty photo look fields are left out: the engine then uses the saved settings.
+        var photo = this.lab.template === "none";
+        form.append("variants", JSON.stringify(this.lab.variants.map(function (v) {
+          var out = { profile: v.profile, dither: v.dither };
+          ["photo_saturation", "photo_contrast"].forEach(function (k) {
+            if (photo && v[k] !== undefined && v[k] !== null && v[k] !== "") out[k] = Number(v[k]);
+          });
+          return out;
+        })));
         var self = this;
         var result = await this.run("lab", function () { return self.api("api/playground/render", { method: "POST", form: form }); });
         if (!result) return;
         this.lab.frameSize = result.frame_size;
         this.lab.results = result.variants.map(function (v) { return Object.assign({ showComposed: false }, v); });
       },
-      variantLabel(r) { return r.requested.profile + " / " + r.requested.dither; },
+      variantLabel(r) {
+        var q = r.requested;
+        var label = q.profile + " / " + q.dither;
+        if (q.photo_saturation != null) label += " / color " + q.photo_saturation;
+        if (q.photo_contrast != null) label += " / contrast " + q.photo_contrast;
+        return label;
+      },
       zoom(src, label) { this.zoomed = { src: src, label: label }; },
 
       // --- Settings --------------------------------------------------------------------

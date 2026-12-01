@@ -595,7 +595,7 @@
           },
           "variants": {
             "default": "[{\"profile\": \"auto\", \"dither\": \"auto\"}]",
-            "description": "JSON list of up to 4 {profile, dither} objects",
+            "description": "JSON list of up to 4 objects: profile, dither and optionally photo_saturation, photo_contrast",
             "title": "Variants",
             "type": "string"
           }
@@ -2869,6 +2869,34 @@
             ],
             "title": "Dither",
             "type": "string"
+          },
+          "photo_contrast": {
+            "anyOf": [
+              {
+                "maximum": 1.5,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Try a photo contrast (default: the saved eink.photo_contrast)",
+            "title": "Photo Contrast"
+          },
+          "photo_saturation": {
+            "anyOf": [
+              {
+                "maximum": 1.8,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Try a photo color intensity (default: the saved eink.photo_saturation)",
+            "title": "Photo Saturation"
           },
           "profile": {
             "default": "auto",

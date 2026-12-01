@@ -15,6 +15,10 @@ photos) turns the picture into pure grey levels (:func:`mono_tone`); just before
 :func:`mono_dither_input` compensates for dots averaging in linear light, and the dithering
 itself only uses black and white. No profile can
 recover detail that is already clipped, nor remove the limits of a six-color display.
+
+For photos, the user's look (``eink.photo_saturation`` / ``eink.photo_contrast``) adjusts the
+``photo`` / ``soft`` / ``vivid`` curves in the same gamut-safe way. The renderer neutralizes
+it for everything else (:func:`app.processor.auto.resolve`).
 """
 
 from __future__ import annotations
@@ -70,9 +74,23 @@ def mono_dither_input(rgb: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
     return np.ascontiguousarray(np.dstack([grey, grey, grey]))
 
 
-def tone_curve(image: Image.Image, profile: str) -> Image.Image:
-    """Apply the gamut-safe ``soft`` / ``vivid`` curve (see the module docstring)."""
+def tone_curve(
+    image: Image.Image, profile: str, *, saturation: float = 1.0, contrast: float = 1.0
+) -> Image.Image:
+    """Apply a gamut-safe ``photo`` / ``soft`` / ``vivid`` curve (see the module docstring).
+
+    Args:
+        image: Source picture.
+        profile: A key of :data:`CURVES`.
+        saturation: Multiplies the profile's chroma gain (1.0 = the profile as is).
+        contrast: Midtone contrast gain applied to the curve's luminance with
+            ``x^c / (x^c + (1 - x)^c)``: its slope at mid-grey is ``c``, it is monotonic, and
+            black stays black and white stays white (1.0 = the profile as is). The gain
+            fades out as a color gets saturated: reds and blues have a low luminance and
+            would otherwise turn dark and muddy on the panel.
+    """
     shadow, strength, shoulder, colour = CURVES[profile]
+    colour *= saturation
     rgb = np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0
     lum = (rgb * _LUMA).sum(axis=2, keepdims=True)
     target = (
@@ -81,6 +99,12 @@ def tone_curve(image: Image.Image, profile: str) -> Image.Image:
         + strength * lum * (1 - lum) * (2 * lum - 1)
         - shoulder * lum**4 * (1 - lum)
     )
+    if contrast != 1.0:
+        curved = np.clip(target, 0.0, 1.0)
+        up = curved**contrast
+        boosted = up / (up + (1.0 - curved) ** contrast)
+        greyness = 1.0 - np.ptp(rgb, axis=2, keepdims=True)  # 1 = grey, 0 = pure color
+        target = curved + (boosted - curved) * greyness
     chroma = (rgb - lum) * colour
     # One scale for all channels keeps the hue at the gamut boundary.
     room = np.where(chroma > 0, 1 - target, target)
@@ -100,7 +124,9 @@ def enhance(image: Image.Image, eink: EinkConfig, *, edge_filters: bool = True) 
             regardless of ``eink.edge_filters`` (used for blurred backgrounds).
     """
     if eink.profile in CURVES:
-        image = tone_curve(image, eink.profile)
+        image = tone_curve(
+            image, eink.profile, saturation=eink.photo_saturation, contrast=eink.photo_contrast
+        )
     elif eink.profile == "bw":
         image = mono_tone(image)
     result = ImageEnhance.Brightness(image).enhance(eink.brightness)

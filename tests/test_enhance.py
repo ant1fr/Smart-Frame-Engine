@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from app.core.config_models import EinkConfig
-from app.processor.enhance import enhance
+from app.core.config_models import PHOTO_CONTRAST_RANGE, EinkConfig
+from app.processor.enhance import enhance, tone_curve
 from tests.reference import fraimic_converter as ref
 
 
@@ -52,7 +52,8 @@ def _curve(profile: str, pixels: np.ndarray) -> np.ndarray:
     from app.core.config_models import EinkConfig as Eink
 
     image = Image.fromarray(pixels.astype(np.uint8))
-    return np.asarray(enhance(image, Eink().resolved(profile)))  # type: ignore[arg-type]
+    eink = Eink(photo_saturation=1.0, photo_contrast=1.0)  # the profile's curve on its own
+    return np.asarray(enhance(image, eink.resolved(profile)))  # type: ignore[arg-type]
 
 
 def test_natural_leaves_the_source_untouched() -> None:
@@ -111,3 +112,75 @@ def test_photo_adds_gentle_contrast_and_color_but_less_than_vivid() -> None:
     vivid = _curve("vivid", muted)[0, 0].astype(int)
     assert photo.max() - photo.min() > 150 - 100  # more colorful than the source...
     assert photo.max() - photo.min() < vivid.max() - vivid.min()  # ...but gentler than vivid
+
+
+# --- photo look ----------------------------------------------------------------------------------
+LIMITS = [PHOTO_CONTRAST_RANGE[0], PHOTO_CONTRAST_RANGE[1]]
+
+
+def look(profile: str, saturation: float = 1.0, contrast: float = 1.0) -> EinkConfig:
+    config = EinkConfig(photo_saturation=saturation, photo_contrast=contrast)
+    return config.resolved(profile)  # type: ignore[arg-type]
+
+
+def chroma(image: Image.Image) -> float:
+    rgb = np.asarray(image, dtype=np.float32)
+    return float((rgb.max(axis=2) - rgb.min(axis=2)).mean())
+
+
+def muted() -> Image.Image:
+    rng = np.random.default_rng(11)
+    return Image.fromarray(rng.integers(70, 186, (80, 60, 3), dtype=np.uint8))
+
+
+def test_photo_look_defaults_are_a_little_punchier_than_neutral() -> None:
+    config = EinkConfig()
+    assert (config.photo_saturation, config.photo_contrast) == (1.2, 1.1)
+
+
+@pytest.mark.parametrize("profile", ["photo", "soft", "vivid"])
+def test_neutral_photo_look_is_the_plain_curve(profile: str) -> None:
+    image = muted()
+    assert np.array_equal(
+        np.asarray(enhance(image, look(profile))), np.asarray(tone_curve(image, profile))
+    )
+
+
+@pytest.mark.parametrize("profile", ["photo", "soft", "vivid"])
+def test_photo_color_and_contrast_do_what_they_say(profile: str) -> None:
+    image = muted()
+    neutral = enhance(image, look(profile))
+    assert chroma(enhance(image, look(profile, saturation=1.4))) > chroma(neutral) * 1.15
+    assert chroma(enhance(image, look(profile, saturation=0.6))) < chroma(neutral) * 0.85
+    spread = np.asarray(enhance(image, look(profile, contrast=1.4)).convert("L")).std()
+    assert spread > np.asarray(neutral.convert("L")).std() * 1.05
+
+
+@pytest.mark.parametrize("profile", ["photo", "soft", "vivid"])
+@pytest.mark.parametrize("contrast", LIMITS)
+def test_tones_stay_monotonic_with_fixed_end_points(profile: str, contrast: float) -> None:
+    ramp = np.repeat(np.arange(256, dtype=np.uint8)[None, :, None], 3, axis=2)
+    out = np.asarray(tone_curve(Image.fromarray(ramp), profile, contrast=contrast))[0, :, 0]
+    assert out[0] == 0 and out[-1] == 255
+    assert np.all(np.diff(out.astype(np.int16)) >= 0)
+
+
+@pytest.mark.parametrize("profile", ["official", "natural", "bw"])
+def test_other_profiles_ignore_the_photo_look(profile: str) -> None:
+    image = muted()
+    assert np.array_equal(
+        np.asarray(enhance(image, look(profile, saturation=1.8, contrast=1.5))),
+        np.asarray(enhance(image, look(profile))),
+    )
+
+
+@pytest.mark.parametrize("profile", ["photo", "soft", "vivid"])
+@pytest.mark.parametrize("color", [(255, 0, 0), (0, 0, 255)])
+def test_extra_contrast_does_not_darken_pure_colors(
+    profile: str, color: tuple[int, int, int]
+) -> None:
+    patch = Image.new("RGB", (4, 4), color)
+    assert np.array_equal(
+        np.asarray(enhance(patch, look(profile, contrast=1.5))),
+        np.asarray(enhance(patch, look(profile))),
+    )
