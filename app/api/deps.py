@@ -19,7 +19,9 @@ from app.services.current_image import CurrentImageStore
 from app.services.delivery import DeliveryService
 from app.services.display import DisplayService
 from app.services.ephemeral import EphemeralService
+from app.services.media import PlaybackService
 from app.services.now_playing import NowPlayingService
+from app.services.posters import PosterService
 from app.services.scheduler import SchedulerService
 
 
@@ -88,6 +90,16 @@ def get_now_playing_service(request: Request) -> NowPlayingService:
     return cast(NowPlayingService, request.app.state.now_playing_service)
 
 
+def get_poster_service(request: Request) -> PosterService:
+    """Movie and series posters."""
+    return cast(PosterService, request.app.state.poster_service)
+
+
+def get_playback_service(request: Request) -> PlaybackService:
+    """Ends the album cover or poster of a media player."""
+    return cast(PlaybackService, request.app.state.playback_service)
+
+
 def get_immich_gateway(request: Request) -> ImmichGateway:
     """Opens validated clients for the configured Immich accounts."""
     return cast(ImmichGateway, request.app.state.immich_gateway)
@@ -131,3 +143,5 @@ PosterResolverDep = Annotated[PosterResolver, Depends(get_poster_resolver)]
 TmdbProviderDep = Annotated[TmdbProvider, Depends(get_tmdb_provider)]
 ActivityLogDep = Annotated[ActivityLog, Depends(get_activity_log)]
 NowPlayingServiceDep = Annotated[NowPlayingService, Depends(get_now_playing_service)]
+PosterServiceDep = Annotated[PosterService, Depends(get_poster_service)]
+PlaybackServiceDep = Annotated[PlaybackService, Depends(get_playback_service)]
