@@ -277,9 +277,14 @@ class CurrentImageStore:
         return promoted
 
     def extend_expiry(
-        self, content_key: str, expires_at: datetime | None
+        self,
+        content_key: str,
+        expires_at: datetime | None,
+        details: dict[str, JsonValue] | None = None,
     ) -> CurrentImageMeta | None:
         """Move the expiry of the current image if it shows ``content_key``.
+
+        ``details`` are merged into the image's metadata details.
 
         Returns:
             The updated metadata, or ``None`` when the current image is something else.
@@ -288,7 +293,8 @@ class CurrentImageStore:
             meta = self._metas["current"]
             if meta is None or not meta.ephemeral or meta.content_key != content_key:
                 return None
-            updated = meta.model_copy(update={"expires_at": expires_at})
+            merged = {**meta.details, **(details or {})}
+            updated = meta.model_copy(update={"expires_at": expires_at, "details": merged})
             atomic_write_json(self.paths("current").meta, updated.model_dump(mode="json"))
             self._metas["current"] = updated
             return updated

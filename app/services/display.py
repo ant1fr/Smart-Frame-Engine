@@ -238,17 +238,28 @@ class DisplayService:
 
     # --- Ephemeral support ----------------------------------------------------------------
     async def extend_expiry(
-        self, content_key: str, expires_at: datetime | None
+        self,
+        content_key: str,
+        expires_at: datetime | None,
+        *,
+        details: dict[str, JsonValue] | None = None,
     ) -> CurrentImageMeta | None:
         """Keep the current ephemeral image up longer if it shows ``content_key``.
 
         The queued upload (if any) is updated too; nothing is rendered or re-sent.
 
+        Args:
+            content_key: Identity of the picture to extend.
+            expires_at: The new expiry.
+            details: Entries to merge into the current image's metadata details.
+
         Returns:
             The updated metadata, or ``None`` when the current image is something else.
         """
         async with self._render_lock:
-            updated = await asyncio.to_thread(self._current.extend_expiry, content_key, expires_at)
+            updated = await asyncio.to_thread(
+                self._current.extend_expiry, content_key, expires_at, details
+            )
         if updated is None:
             return None
         await self._delivery.extend_pending(content_key, expires_at)

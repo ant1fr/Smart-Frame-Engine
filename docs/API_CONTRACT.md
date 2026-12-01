@@ -66,6 +66,7 @@ one to a real endpoint. Within a contract version they are only ever **added**.
 | `frame_wakeup` | `POST /api/fraimic/wakeup` | Tell a deep-sleep engine the frame woke up. |
 | `now_playing` | `POST /api/display/now-playing` | Show an album cover with artist and album. |
 | `now_playing_dedup` | `POST /api/display/now-playing` | Resending tracks of the same album only extends the expiry (response `deduplicated: true`). |
+| `now_playing_stop` | `DELETE /api/display/now-playing` | Report that playback stopped: the album cover (of one `player`) ends and the previous image comes back. `player` is accepted by `POST /api/display/now-playing`. |
 | `playground` | `POST /api/playground/render` | Render without storing or pushing. |
 | `random_discovery` | `PUT /api/config` (`smart_mix.discovery_share`) | Occasional whole-library surprise photo. |
 | `smart_mix` | `GET /api/smart-mix` | Inspect the weighted playlist. |
@@ -161,6 +162,7 @@ Generated from `openapi.json` by `scripts/export_openapi.py`; do not edit by han
 | `POST` | `/api/display/immich` | Select and display an Immich photo |
 | `POST` | `/api/display/media` | Display a poster (alias of /api/display/tmdb) |
 | `POST` | `/api/display/now-playing` | Display the album cover of the track that is playing |
+| `DELETE` | `/api/display/now-playing` | End the album cover (playback stopped) |
 | `POST` | `/api/display/smart-search` | Display a photo found by a contextual search |
 | `POST` | `/api/display/title-card` | Display a typographic card (title, subtitle, caption) |
 | `POST` | `/api/display/tmdb` | Display a movie or TV series poster |
@@ -221,6 +223,25 @@ capability list, `API_VERSION` or the Zeroconf record must update this file (inc
 changelog) and run `python scripts/export_openapi.py` (see `CLAUDE.md`).
 
 ## Contract Changelog
+
+### 1.4 (engine 1.2.0), additive
+
+- New capability `now_playing_stop`:
+  - `POST /api/display/now-playing` accepts an optional `player` (who is playing, e.g. a
+    `media_player` entity id), reported in the image `details`. A deduplicated request from
+    another player takes the cover over. Older engines reject the field: send it only when the
+    flag is present.
+  - `DELETE /api/display/now-playing?player=...` ends the album cover and restores the previous
+    image. It never ends a poster or a title card, nor, with `player`, another player's cover.
+    It returns the same body as `DELETE /api/queue/ephemeral` (`cancelled: false` when there
+    was nothing to end).
+- Cover lifetime: it is now the whole `duration_seconds` plus `music.ttl_grace_seconds`;
+  `position_seconds` is accepted but ignored, because players often report the previous track's
+  position at a track change, which ended the cover in the middle of a song. A deduplicated
+  request never shortens the lifetime unless it carries `ttl_seconds`.
+- The default of `music.ttl_grace_seconds` goes from 30 to 300 (saved values are kept).
+- Deduplicated now-playing requests reset the refresh timer and apply `hold_minutes`, like
+  other direct pushes. No `api_version` change.
 
 ### 1.3 (engine 1.1.0), additive
 

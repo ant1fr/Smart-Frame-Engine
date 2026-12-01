@@ -292,10 +292,11 @@ class MusicConfig(_Section):
         description="Cover lifetime when the request gives no duration or ttl",
     )
     ttl_grace_seconds: int = Field(
-        default=30,
+        default=300,
         ge=0,
         le=3600,
-        description="Added to the remaining track time so the cover outlives short gaps",
+        description="Added to the track length: how long the cover can outlive the music when "
+        "nothing says that playback stopped (DELETE /api/display/now-playing)",
     )
     deezer_enabled: bool = Field(default=True, description="Search covers on Deezer (no key)")
     musicbrainz_enabled: bool = Field(

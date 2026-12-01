@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 AlbumStyleName = Literal["sleeve", "vinyl"]
 
 MAX_ARTWORK_URL_LENGTH: Final = 4096
+MAX_PLAYER_LENGTH: Final = 255
 #: Upper bound of a base64 cover (the decoded size is checked separately).
 MAX_ARTWORK_BASE64_LENGTH: Final = 40_000_000
 
@@ -55,7 +56,11 @@ class NowPlayingRequest(BaseModel):
         default=None, ge=0, le=86_400, description="Track length (media_duration)"
     )
     position_seconds: float | None = Field(
-        default=None, ge=0, le=86_400, description="Playback position (media_position)"
+        default=None,
+        ge=0,
+        le=86_400,
+        description="Playback position (media_position). Accepted but not used for the "
+        "lifetime: players often still report the previous track's position",
     )
     ttl_seconds: int | None = Field(
         default=None,
@@ -69,6 +74,13 @@ class NowPlayingRequest(BaseModel):
         le=10_080,
         description="Protect the cover from scheduled refreshes for this long",
     )
+    player: str | None = Field(
+        default=None,
+        max_length=MAX_PLAYER_LENGTH,
+        description="Who is playing, e.g. the media_player entity id. "
+        "DELETE /api/display/now-playing?player=... then ends this player's cover only. "
+        "A deduplicated request from another player takes the cover over",
+    )
     push_to_fraimic: bool = Field(
         default=True, description="Send to the frame; false only renders a preview"
     )
@@ -78,7 +90,7 @@ class NowPlayingRequest(BaseModel):
         "DELETE /api/queue/ephemeral",
     )
 
-    @field_validator("title", "artist", "album")
+    @field_validator("title", "artist", "album", "player")
     @classmethod
     def _clean(cls, value: str | None) -> str | None:
         if value is None:
