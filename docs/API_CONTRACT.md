@@ -1,4 +1,4 @@
-# Smart Frame Engine API Contract (v1.1)
+# Smart Frame Engine API Contract (v1.5)
 
 This is the contract between the engine and **external clients**: the Home Assistant
 integration, Node-RED flows, shell scripts, phone shortcuts. It says what a client can rely on
