@@ -241,7 +241,13 @@ changelog) and run `python scripts/export_openapi.py` (see `CLAUDE.md`).
   request never shortens the lifetime unless it carries `ttl_seconds`.
 - The default of `music.ttl_grace_seconds` goes from 30 to 300 (saved values are kept).
 - Deduplicated now-playing requests reset the refresh timer and apply `hold_minutes`, like
-  other direct pushes. No `api_version` change.
+  other direct pushes.
+- New settings `eink.photo_saturation` (0.5-1.8, default 1.2) and `eink.photo_contrast`
+  (0.5-1.5, default 1.1): the look of photos rendered with the `photo`, `soft` or `vivid`
+  profile (also when `auto` picks it). Posters, album covers, title cards and the `official`,
+  `natural` and `bw` profiles are unaffected; `1.0` gives the previous rendering. The variants
+  of `POST /api/playground/render` accept both as optional fields.
+- No `api_version` change.
 
 ### 1.3 (engine 1.1.0), additive
 

@@ -32,6 +32,10 @@ Dithering::
     everything else ...................... fs-serpentine     (detail without "worm" artifacts;
                                                               plain fs if numba is missing)
 
+The user's photo look (``eink.photo_saturation`` / ``eink.photo_contrast``) applies to photos
+rendered with ``photo`` / ``soft`` / ``vivid``; :func:`resolve` neutralizes it for posters,
+album covers and title cards.
+
 An explicit value in the settings always wins; ``auto`` only fills in what was left to the
 engine. The decision (with its reasons) is reported with the image in ``GET /api/status``.
 Thresholds are module constants, calibrated with ``scripts/quality_ab.py``.
@@ -48,6 +52,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config_models import ConcreteDither, ConcreteProfile, EinkConfig
 from app.processor.dither import effective_algorithm
+from app.processor.enhance import CURVES
 from app.processor.quality import measure
 
 ContentContext = Literal["photo", "poster", "album", "title_card"]
@@ -245,7 +250,8 @@ def resolve(
 ) -> tuple[EinkConfig, RenderDecision]:
     """Resolve ``auto`` settings into a concrete :class:`EinkConfig` and the decision.
 
-    Explicit profile and dither settings are kept as they are.
+    Explicit profile and dither settings are kept as they are. Outside the ``photo`` context
+    the photo look is reset to neutral.
     """
     reasons: list[str] = []
     automatic = False
@@ -263,7 +269,14 @@ def resolve(
     else:
         dither = "fs" if eink.dither == "floyd_steinberg" else eink.dither
         reasons.append(f"dither {dither}: set in the settings")
-    concrete = eink.resolved(profile).model_copy(update={"dither": dither})
+    update: dict[str, object] = {"dither": dither}
+    if context != "photo":
+        update.update(photo_saturation=1.0, photo_contrast=1.0)
+    elif profile in CURVES and (eink.photo_saturation, eink.photo_contrast) != (1.0, 1.0):
+        reasons.append(
+            f"photo look: color x{eink.photo_saturation:.2f}, contrast x{eink.photo_contrast:.2f}"
+        )
+    concrete = eink.resolved(profile).model_copy(update=update)
     decision = RenderDecision(
         context=context, profile=profile, dither=dither, automatic=automatic, reasons=reasons
     )

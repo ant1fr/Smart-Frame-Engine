@@ -13,7 +13,14 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from app.api.deps import ConfigStoreDep, DisplayServiceDep, SettingsDep
 from app.core.auth import api_key_scheme
-from app.core.config_models import DitherAlgorithm, EinkProfile, FitMode, RuntimeConfig
+from app.core.config_models import (
+    PHOTO_CONTRAST_RANGE,
+    PHOTO_SATURATION_RANGE,
+    DitherAlgorithm,
+    EinkProfile,
+    FitMode,
+    RuntimeConfig,
+)
 from app.core.security import InvalidImageError, PayloadTooLargeError, read_upload
 from app.processor.auto import RenderDecision
 from app.processor.pipeline import RenderOptions, RenderResult, decode_image, render, render_layout
@@ -42,6 +49,18 @@ class PlaygroundVariant(BaseModel):
 
     profile: EinkProfile = "auto"
     dither: DitherAlgorithm = "auto"
+    photo_saturation: float | None = Field(
+        default=None,
+        ge=PHOTO_SATURATION_RANGE[0],
+        le=PHOTO_SATURATION_RANGE[1],
+        description="Try a photo color intensity (default: the saved eink.photo_saturation)",
+    )
+    photo_contrast: float | None = Field(
+        default=None,
+        ge=PHOTO_CONTRAST_RANGE[0],
+        le=PHOTO_CONTRAST_RANGE[1],
+        description="Try a photo contrast (default: the saved eink.photo_contrast)",
+    )
 
 
 _VARIANTS: Final = TypeAdapter(list[PlaygroundVariant])
@@ -110,9 +129,8 @@ def _run_variants(
     base = RenderOptions.from_config(config, fit="contain" if layout is not None else fit)
     results: list[VariantResult] = []
     for variant in variants:
-        eink = config.eink.model_copy(
-            update={"profile": variant.profile, "dither": variant.dither}
-        ).effective()
+        # Unset photo look values are None: keep the saved ones.
+        eink = config.eink.model_copy(update=variant.model_dump(exclude_none=True)).effective()
         options = replace(base, eink=eink)
         started = time.perf_counter()
         result: RenderResult
@@ -162,7 +180,10 @@ async def render_playground(
     fit: Annotated[FitMode | None, Form(description="Fit mode without a template")] = None,
     variants: Annotated[
         str,
-        Form(description=f"JSON list of up to {MAX_VARIANTS} {{profile, dither}} objects"),
+        Form(
+            description=f"JSON list of up to {MAX_VARIANTS} objects: profile, dither and "
+            "optionally photo_saturation, photo_contrast"
+        ),
     ] = DEFAULT_VARIANTS,
     title: Annotated[str | None, Form(max_length=MAX_TEXT_LENGTH)] = None,
     subtitle: Annotated[
