@@ -429,10 +429,13 @@ class DeliveryService:
         )
         return info
 
-    async def cancel_ephemeral(self) -> PendingUpload | None:
+    async def cancel_ephemeral(self, *, sha256: str | None = None) -> PendingUpload | None:
         """Drop the pending image if it is ephemeral (e.g. playback stopped).
 
         The drop handler is **not** called: the caller decides what to show instead.
+
+        Args:
+            sha256: Only drop the pending image if it is this one.
 
         Returns:
             The dropped image, or ``None`` when nothing ephemeral was waiting.
@@ -440,6 +443,8 @@ class DeliveryService:
         async with self._state_lock:
             pending = self._pending
             if pending is None or not pending.ephemeral:
+                return None
+            if sha256 is not None and pending.sha256 != sha256:
                 return None
             await asyncio.to_thread(remove_quietly, self._bin_path, self._meta_path)
             self._pending = None
