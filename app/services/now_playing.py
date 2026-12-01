@@ -23,7 +23,6 @@ moved (never earlier, unless ``ttl_seconds`` asks for it), nothing is rendered o
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 from collections.abc import Callable
@@ -46,14 +45,14 @@ from app.processor.templates import (
     album_cover_side,
 )
 from app.providers.music.artwork import ArtworkResolver
-from app.providers.music.models import NowPlayingRequest
-from app.services.current_image import CurrentImageMeta, CurrentImageStore
+from app.providers.music.models import SOURCE, NowPlayingRequest
+from app.services.current_image import CurrentImageStore
 from app.services.display import DisplayMeta, DisplayResult, DisplayService
-from app.services.ephemeral import CancelOutcome, EphemeralService
+from app.services.ephemeral import CancelOutcome
+from app.services.media import PlaybackService, keep_if_displayed
 
 logger = logging.getLogger(__name__)
 
-SOURCE: Final = "music"
 TITLE_CARD_ACCENT: Final = (0, 0, 255)
 
 ArtworkOrigin = Literal["provided", "deezer", "musicbrainz", "none"]
@@ -93,7 +92,7 @@ class NowPlayingService:
         current: CurrentImageStore,
         fetcher: ImageFetcher,
         artwork: ArtworkResolver,
-        ephemeral: EphemeralService,
+        playback: PlaybackService,
         *,
         clock: Clock = _utcnow,
     ) -> None:
@@ -102,11 +101,8 @@ class NowPlayingService:
         self._current = current
         self._fetcher = fetcher
         self._artwork = artwork
-        self._ephemeral = ephemeral
+        self._playback = playback
         self._clock = clock
-        # One request at a time: two close attribute updates must not both render and send
-        # the same cover, and a stop must not overtake the cover it is meant to end.
-        self._lock = asyncio.Lock()
 
     async def show(self, request: NowPlayingRequest) -> DisplayResult:
         """Display (or refresh the expiry of) the cover of the track that is playing.
@@ -114,7 +110,7 @@ class NowPlayingService:
         Raises:
             InvalidImageError: The cover could not be rendered.
         """
-        async with self._lock:
+        async with self._playback.lock:
             return await self._show_locked(request)
 
     async def stop(self, player: str | None = None) -> CancelOutcome:
@@ -126,14 +122,7 @@ class NowPlayingService:
         Args:
             player: Only end the cover if it belongs to this player.
         """
-
-        def ours(meta: CurrentImageMeta) -> bool:
-            return meta.source == SOURCE and (
-                player is None or meta.details.get("player") == player
-            )
-
-        async with self._lock:
-            return await self._ephemeral.cancel(matching=ours)
+        return await self._playback.end({SOURCE}, player)
 
     async def _show_locked(self, request: NowPlayingRequest) -> DisplayResult:
         config = self._config_store.config.music
@@ -144,29 +133,18 @@ class NowPlayingService:
         expires_at = now + cover_ttl(request, config) if request.ephemeral else None
 
         if request.push_to_fraimic and request.ephemeral:
-            current = self._current.meta
-            if (
-                current is not None
-                and current.ephemeral
-                and current.content_key == key
-                and not current.expired(now)
-            ):
-                if (
-                    request.ttl_seconds is None
-                    and expires_at is not None
-                    and current.expires_at is not None
-                ):
-                    expires_at = max(expires_at, current.expires_at)
-                updated = await self._display.extend_expiry(
-                    key,
-                    expires_at,
-                    details={"player": request.player} if request.player else None,
-                )
-                if updated is not None:
-                    logger.debug(
-                        "Now playing by %r is already displayed; expiry moved", request.artist
-                    )
-                    return DisplayResult(image=updated, delivery=None, deduplicated=True)
+            kept = await keep_if_displayed(
+                self._current,
+                self._display,
+                content_key=key,
+                expires_at=expires_at,
+                explicit_lifetime=request.ttl_seconds is not None,
+                player=request.player,
+                now=now,
+            )
+            if kept is not None:
+                logger.debug("Now playing by %r is already displayed; expiry moved", request.artist)
+                return kept
 
         data, origin = await self._cover(request, config)
         layout: Layout

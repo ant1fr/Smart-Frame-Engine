@@ -15,6 +15,8 @@ from pydantic import (
     model_validator,
 )
 
+from app.providers.base import MAX_PLAYER_LENGTH, clean_player
+
 TmdbMediaType = Literal["movie", "tv", "multi"]
 ResultMediaType = Literal["movie", "tv"]
 
@@ -146,6 +148,13 @@ class TmdbDisplayRequest(TmdbRequest):
         max_length=MAX_FALLBACK_BASE64_LENGTH,
         description="Same as fallback_url, as base64 (or a data: URI); tried first",
     )
+    player: str | None = Field(
+        default=None,
+        max_length=MAX_PLAYER_LENGTH,
+        description="Who is playing, e.g. the media_player entity id. "
+        "DELETE /api/display/playback?player=... then ends this player's poster. "
+        "A deduplicated request from another player takes the poster over",
+    )
     push_to_fraimic: bool = Field(
         default=True, description="Send to the frame; false only renders a preview"
     )
@@ -166,6 +175,11 @@ class TmdbDisplayRequest(TmdbRequest):
         le=10080,
         description="Protect the poster from scheduled refreshes (default tmdb.hold_minutes)",
     )
+
+    @field_validator("player")
+    @classmethod
+    def _clean_player(cls, value: str | None) -> str | None:
+        return clean_player(value)
 
     def search(self) -> TmdbRequest:
         """The TMDB lookup part of the request."""

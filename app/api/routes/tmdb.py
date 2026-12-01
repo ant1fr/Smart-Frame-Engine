@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, HTTPException, Query, Security
@@ -10,8 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import (
     ConfigStoreDep,
-    DisplayServiceDep,
-    PosterResolverDep,
+    PosterServiceDep,
     SchedulerDep,
     TmdbProviderDep,
 )
@@ -21,10 +19,10 @@ from app.core.config_models import is_masked
 from app.core.config_store import ConfigStore
 from app.core.security import InvalidImageError
 from app.providers.base import ProviderError
-from app.providers.tmdb import PosterResolver
 from app.providers.tmdb.client import image_url
 from app.providers.tmdb.models import TmdbDisplayRequest, TmdbMediaType, validate_language
-from app.services.display import DisplayResult, DisplayService
+from app.services.display import DisplayResult
+from app.services.posters import PosterService
 from app.services.scheduler import SchedulerService, tmdb_rule
 
 display_router = APIRouter(
@@ -51,8 +49,7 @@ _ERRORS: dict[int | str, dict[str, Any]] = {
 )
 async def display_tmdb(
     body: TmdbDisplayRequest,
-    resolver: PosterResolverDep,
-    display: DisplayServiceDep,
+    posters: PosterServiceDep,
     scheduler: SchedulerDep,
     config: ConfigStoreDep,
 ) -> DisplayResult:
@@ -65,10 +62,13 @@ async def display_tmdb(
     ``/data/assets/tmdb_fallback.png``, then a typographic title card.
 
     By default the poster is **ephemeral**: after ``ttl_minutes`` (default
-    ``tmdb.ephemeral_ttl_minutes``) or ``DELETE /api/queue/ephemeral`` the previous image comes
-    back, and a deep-sleeping frame that wakes up later never receives an expired poster.
+    ``tmdb.ephemeral_ttl_minutes``), on ``DELETE /api/display/playback`` (playback stopped) or
+    ``DELETE /api/queue/ephemeral`` the previous image comes back, and a deep-sleeping frame
+    that wakes up later never receives an expired poster. Asking for the poster that is already
+    displayed (playback resumed, next episode of the season) only moves its expiry
+    (``deduplicated: true``), never earlier unless ``ttl_minutes`` is given.
     """
-    return await show_tmdb(body, resolver, display, scheduler, config)
+    return await show_tmdb(body, posters, scheduler, config)
 
 
 @display_router.post(
@@ -80,42 +80,34 @@ async def display_tmdb(
 )
 async def display_media(
     body: TmdbDisplayRequest,
-    resolver: PosterResolverDep,
-    display: DisplayServiceDep,
+    posters: PosterServiceDep,
     scheduler: SchedulerDep,
     config: ConfigStoreDep,
 ) -> DisplayResult:
     """Same as ``POST /api/display/tmdb`` (``title`` and ``media_type: auto`` accepted)."""
-    return await show_tmdb(body, resolver, display, scheduler, config)
+    return await show_tmdb(body, posters, scheduler, config)
 
 
 async def show_tmdb(
     body: TmdbDisplayRequest,
-    resolver: PosterResolver,
-    display: DisplayService,
+    posters: PosterService,
     scheduler: SchedulerService,
     config: ConfigStore,
 ) -> DisplayResult:
-    """Resolve, render and (when pushed) record one TMDB display request."""
-    settings = config.config.tmdb
+    """Show one TMDB display request and (when pushed) record it."""
     try:
-        asset = await resolver.resolve(
-            body.search(), fallback_url=body.fallback_url, fallback_base64=body.fallback_base64
-        )
+        result = await posters.show(body)
     except ProviderError as exc:
         raise provider_http_error(exc) from exc
-    ttl = body.ttl_minutes or settings.ephemeral_ttl_minutes
-    expires_at = scheduler.now() + timedelta(minutes=ttl) if body.ephemeral else None
-    try:
-        result = await display.display_asset(
-            asset, push=body.push_to_fraimic, ephemeral=body.ephemeral, expires_at=expires_at
-        )
     except InvalidImageError as exc:
         raise HTTPException(
             status_code=502, detail="The poster could not be decoded as an image"
         ) from exc
+    # Deduplicated calls count too: no scheduled refresh while the film goes on.
     if body.push_to_fraimic:
-        hold = body.hold_minutes if body.hold_minutes is not None else settings.hold_minutes
+        hold = (
+            body.hold_minutes if body.hold_minutes is not None else config.config.tmdb.hold_minutes
+        )
         await scheduler.record_manual(tmdb_rule(body), ephemeral=body.ephemeral, hold_minutes=hold)
     return result
 

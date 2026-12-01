@@ -6,10 +6,14 @@ from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.providers.base import MAX_PLAYER_LENGTH, clean_player
+
 AlbumStyleName = Literal["sleeve", "vinyl"]
 
+#: ``source`` of the images showing music.
+SOURCE: Final = "music"
+
 MAX_ARTWORK_URL_LENGTH: Final = 4096
-MAX_PLAYER_LENGTH: Final = 255
 #: Upper bound of a base64 cover (the decoded size is checked separately).
 MAX_ARTWORK_BASE64_LENGTH: Final = 40_000_000
 
@@ -78,7 +82,7 @@ class NowPlayingRequest(BaseModel):
         default=None,
         max_length=MAX_PLAYER_LENGTH,
         description="Who is playing, e.g. the media_player entity id. "
-        "DELETE /api/display/now-playing?player=... then ends this player's cover only. "
+        "DELETE /api/display/playback?player=... then ends this player's cover. "
         "A deduplicated request from another player takes the cover over",
     )
     push_to_fraimic: bool = Field(
@@ -90,13 +94,18 @@ class NowPlayingRequest(BaseModel):
         "DELETE /api/queue/ephemeral",
     )
 
-    @field_validator("title", "artist", "album", "player")
+    @field_validator("title", "artist", "album")
     @classmethod
     def _clean(cls, value: str | None) -> str | None:
         if value is None:
             return None
         cleaned = " ".join(value.split())
         return cleaned or None
+
+    @field_validator("player")
+    @classmethod
+    def _clean_player(cls, value: str | None) -> str | None:
+        return clean_player(value)
 
     @field_validator("artist")
     @classmethod

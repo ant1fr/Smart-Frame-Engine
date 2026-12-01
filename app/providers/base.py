@@ -14,13 +14,23 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Generic, TypeVar
+from typing import Final, Generic, TypeVar
 
 from pydantic import JsonValue
 
 from app.core.config_models import FitMode
 from app.processor.fit import FocusRegion
 from app.processor.templates import Layout
+
+#: Longest accepted ``player`` (who is playing, e.g. a media_player entity id).
+MAX_PLAYER_LENGTH: Final = 255
+
+
+def clean_player(value: str | None) -> str | None:
+    """A player name with normalized whitespace (``None`` when blank)."""
+    if value is None:
+        return None
+    return " ".join(value.split()) or None
 
 
 class ProviderError(Exception):

@@ -28,6 +28,7 @@ from app.api.routes import fraimic as fraimic_routes
 from app.api.routes import images as image_routes
 from app.api.routes import immich as immich_routes
 from app.api.routes import now_playing as now_playing_routes
+from app.api.routes import playback as playback_routes
 from app.api.routes import playground as playground_routes
 from app.api.routes import queue as queue_routes
 from app.api.routes import refresh as refresh_routes
@@ -55,7 +56,9 @@ from app.services.delivery import DeliveryService
 from app.services.discovery import ZeroconfAdvertiser
 from app.services.display import DisplayService
 from app.services.ephemeral import EphemeralService
+from app.services.media import PlaybackService
 from app.services.now_playing import NowPlayingService
+from app.services.posters import PosterService
 from app.services.scheduler import SchedulerService, immich_runner, tmdb_runner
 from app.version import release_label
 
@@ -179,8 +182,12 @@ def create_app(settings: EnvSettings | None = None) -> FastAPI:
             clear_hold=scheduler.clear_hold,
             refresh=lambda: scheduler.run_in_background("revert"),
         )
+        playback = PlaybackService(ephemeral)
         now_playing = NowPlayingService(
-            config_store, display, current_store, image_fetcher, artwork, ephemeral
+            config_store, display, current_store, image_fetcher, artwork, playback
+        )
+        posters = PosterService(
+            config_store, poster_resolver, display, current_store, playback, clock=scheduler.now
         )
 
         app.state.config_store = config_store
@@ -199,6 +206,8 @@ def create_app(settings: EnvSettings | None = None) -> FastAPI:
         app.state.tmdb_provider = tmdb
         app.state.activity_log = activity
         app.state.now_playing_service = now_playing
+        app.state.poster_service = posters
+        app.state.playback_service = playback
 
         await ephemeral.start()  # before the delivery worker can drop an expired image
         await delivery.start()
@@ -291,6 +300,7 @@ def create_app(settings: EnvSettings | None = None) -> FastAPI:
     app.include_router(immich_routes.display_router)
     app.include_router(tmdb_routes.display_router)
     app.include_router(now_playing_routes.display_router)
+    app.include_router(playback_routes.display_router)
     app.include_router(immich_routes.router)
     app.include_router(refresh_routes.router)
     app.include_router(smart_mix_routes.display_router)

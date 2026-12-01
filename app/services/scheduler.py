@@ -83,6 +83,7 @@ NON_REPLAYED_FIELDS: Final = frozenset(
         "ttl_minutes",
         "ttl_seconds",
         "fallback_base64",
+        "player",
     }
 )
 
