@@ -24,7 +24,23 @@ priorities follow what people actually use. Ideas are welcome in
 - [x] Zeroconf / mDNS advertisement
 - [x] Multi-arch Docker images, CI, release pipeline, documentation wiki
 
-## v1.1.0: Editorial templates
+## v1.1.0: color rendering (done)
+
+- [x] Less washed-out photos: a balanced `photo` curve
+- [x] Black-and-white profile: grey tones, dithered with black and white only
+
+## v1.2.0: your look, steadier music (done)
+
+- [x] Photo color and contrast sliders, with a slightly punchier default
+- [x] Album covers stay up while the music plays and leave when playback stops
+
+## Home Assistant integration (done)
+
+- [x] Dedicated integration
+      ([`Smart-Frame-Engine-HA`](https://github.com/ant1fr/Smart-Frame-Engine-HA)) with Zeroconf
+      discovery, entities, services and blueprints, installable through HACS as a custom repository
+
+## v1.3.0: Editorial templates
 
 New picture types built from data instead of photos, in the same Spectra 6-friendly style:
 
@@ -34,7 +50,7 @@ New picture types built from data instead of photos, in the same Spectra 6-frien
 - [ ] **Collage**: several photos composed on one frame
 - [ ] Template picker in the playground and the Smart Mix, so cards can join the rotation
 
-## v1.2.0: GenAI and custom engines
+## v1.4.0: GenAI and custom engines
 
 - [ ] **Custom engines**: a documented plugin interface for your own image sources (beyond Immich
       and TMDB), starting with a local-folder and a URL/RSS source
@@ -43,8 +59,6 @@ New picture types built from data instead of photos, in the same Spectra 6-frien
 
 ## Later / ideas
 
-- [ ] Dedicated Home Assistant integration (`Smart-Frame-Engine-HA`) using the Zeroconf service,
-      installable through HACS
 - [ ] Several frames from one engine
 - [ ] Palette calibration for individual panels
 
