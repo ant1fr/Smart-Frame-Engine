@@ -35,6 +35,7 @@ CAPABILITIES: Final[dict[str, tuple[str, str]]] = {
     "frame_wakeup": ("POST", "/api/fraimic/wakeup"),
     "now_playing": ("POST", "/api/display/now-playing"),
     "now_playing_dedup": ("POST", "/api/display/now-playing"),
+    "now_playing_stop": ("DELETE", "/api/display/now-playing"),
     "playground": ("POST", "/api/playground/render"),
     "random_discovery": ("PUT", "/api/config"),
     "smart_mix": ("GET", "/api/smart-mix"),

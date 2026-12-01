@@ -350,7 +350,8 @@ def test_status_explains_the_render_decision(make_client: ClientFactory) -> None
     assert render["context"] == "photo" and render["automatic"] is True
     assert render["profile"] in {"official", "photo", "soft", "vivid", "natural"}
     assert render["dither"] in {"fs", "fs-serpentine", "stucki", "atkinson-classic"}
-    assert len(render["reasons"]) == 2
+    assert len(render["reasons"]) == 3  # profile, dither, photo look
+    assert render["reasons"][2].startswith("photo look: color x1.20, contrast x1.10")
 
     assert (
         client.put(

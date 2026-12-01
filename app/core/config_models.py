@@ -292,10 +292,11 @@ class MusicConfig(_Section):
         description="Cover lifetime when the request gives no duration or ttl",
     )
     ttl_grace_seconds: int = Field(
-        default=30,
+        default=300,
         ge=0,
         le=3600,
-        description="Added to the remaining track time so the cover outlives short gaps",
+        description="Added to the track length: how long the cover can outlive the music when "
+        "nothing says that playback stopped (DELETE /api/display/now-playing)",
     )
     deezer_enabled: bool = Field(default=True, description="Search covers on Deezer (no key)")
     musicbrainz_enabled: bool = Field(
@@ -408,6 +409,15 @@ PROFILE_VALUES: Final[dict[str, dict[str, float | bool]]] = {
 }
 
 
+#: Bounds and defaults of the user's photo look (``eink.photo_saturation`` /
+#: ``eink.photo_contrast``). The defaults are above 1.0 because photos look faded on the six
+#: muted inks of the panel. The contrast value is the gain at mid-grey.
+PHOTO_SATURATION_RANGE: Final = (0.5, 1.8)
+PHOTO_CONTRAST_RANGE: Final = (0.5, 1.5)
+PHOTO_SATURATION_DEFAULT: Final = 1.2
+PHOTO_CONTRAST_DEFAULT: Final = 1.1
+
+
 class EinkConfig(_Section):
     """Color eInk optimization. Defaults mirror the official Fraimic converter."""
 
@@ -420,6 +430,21 @@ class EinkConfig(_Section):
         "curve plus black/white-only dithering, no colored dots); natural = no enhancement. "
         "Everything but official overrides brightness, contrast, saturation, sharpness and "
         "edge_filters",
+    )
+    photo_saturation: float = Field(
+        default=PHOTO_SATURATION_DEFAULT,
+        ge=PHOTO_SATURATION_RANGE[0],
+        le=PHOTO_SATURATION_RANGE[1],
+        description="Color intensity of photos, on top of the photo / soft / vivid profiles "
+        "(also when chosen by auto); 1.0 = the profile as is. Ignored for posters, album "
+        "covers, title cards and the official, natural and bw profiles",
+    )
+    photo_contrast: float = Field(
+        default=PHOTO_CONTRAST_DEFAULT,
+        ge=PHOTO_CONTRAST_RANGE[0],
+        le=PHOTO_CONTRAST_RANGE[1],
+        description="Midtone contrast of photos, black and white points preserved; same "
+        "scope as photo_saturation",
     )
     brightness: float = Field(default=1.1, ge=0.1, le=3.0, description="1.0 = unchanged")
     contrast: float = Field(default=1.2, ge=0.1, le=3.0, description="1.0 = unchanged")

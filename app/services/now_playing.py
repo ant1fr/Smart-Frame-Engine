@@ -7,17 +7,23 @@ A request describes the track that is playing. The cover comes from, in order:
    on Deezer, then MusicBrainz / Cover Art Archive;
 3. otherwise a clean typographic card (title, artist, album).
 
-The cover is rendered with the ``album`` template and is ephemeral by default: it expires
-when the track should be over (``duration - position`` plus a grace period), so a frame
-waking up later shows the previous image again instead of a stale song.
+The cover is rendered with the ``album`` template and is ephemeral by default. It stays
+while the music plays and ends in one of two ways: the caller reports that playback stopped
+(:meth:`NowPlayingService.stop`), or - as a safety net - it expires one track length plus a
+grace period after the last request, so a frame waking up later shows the previous image
+again instead of a stale song. The playback position is deliberately ignored: at a track
+change players often still report the previous track's position, which expired the cover in
+the middle of the new song.
 
 Home Assistant fires automations on every attribute change (position updates, volume...).
 A request for the track that is already displayed is **deduplicated**: only its expiry is
-moved, nothing is rendered or sent again (no needless wake-up of a battery frame).
+moved (never earlier, unless ``ttl_seconds`` asks for it), nothing is rendered or sent again
+(no needless wake-up of a battery frame).
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 from collections.abc import Callable
@@ -41,8 +47,9 @@ from app.processor.templates import (
 )
 from app.providers.music.artwork import ArtworkResolver
 from app.providers.music.models import NowPlayingRequest
-from app.services.current_image import CurrentImageStore
+from app.services.current_image import CurrentImageMeta, CurrentImageStore
 from app.services.display import DisplayMeta, DisplayResult, DisplayService
+from app.services.ephemeral import CancelOutcome, EphemeralService
 
 logger = logging.getLogger(__name__)
 
@@ -68,13 +75,11 @@ def content_key(request: NowPlayingRequest, style: str, *, show_title: bool) -> 
 
 
 def cover_ttl(request: NowPlayingRequest, config: MusicConfig) -> timedelta:
-    """How long the cover stays: explicit ttl, else remaining track time, else the default."""
+    """How long the cover stays: explicit ttl, else the track length, else the default."""
     if request.ttl_seconds is not None:
         return timedelta(seconds=request.ttl_seconds)
     if request.duration_seconds:
-        remaining = request.duration_seconds - (request.position_seconds or 0.0)
-        if remaining > 0:
-            return timedelta(seconds=remaining + config.ttl_grace_seconds)
+        return timedelta(seconds=request.duration_seconds + config.ttl_grace_seconds)
     return timedelta(minutes=config.default_ttl_minutes)
 
 
@@ -88,6 +93,7 @@ class NowPlayingService:
         current: CurrentImageStore,
         fetcher: ImageFetcher,
         artwork: ArtworkResolver,
+        ephemeral: EphemeralService,
         *,
         clock: Clock = _utcnow,
     ) -> None:
@@ -96,7 +102,11 @@ class NowPlayingService:
         self._current = current
         self._fetcher = fetcher
         self._artwork = artwork
+        self._ephemeral = ephemeral
         self._clock = clock
+        # One request at a time: two close attribute updates must not both render and send
+        # the same cover, and a stop must not overtake the cover it is meant to end.
+        self._lock = asyncio.Lock()
 
     async def show(self, request: NowPlayingRequest) -> DisplayResult:
         """Display (or refresh the expiry of) the cover of the track that is playing.
@@ -104,6 +114,28 @@ class NowPlayingService:
         Raises:
             InvalidImageError: The cover could not be rendered.
         """
+        async with self._lock:
+            return await self._show_locked(request)
+
+    async def stop(self, player: str | None = None) -> CancelOutcome:
+        """Playback stopped: end the album cover and restore the previous image.
+
+        Only a music cover is ended, never a poster or a title card. A no-op
+        (``cancelled=False``) when no such cover is current.
+
+        Args:
+            player: Only end the cover if it belongs to this player.
+        """
+
+        def ours(meta: CurrentImageMeta) -> bool:
+            return meta.source == SOURCE and (
+                player is None or meta.details.get("player") == player
+            )
+
+        async with self._lock:
+            return await self._ephemeral.cancel(matching=ours)
+
+    async def _show_locked(self, request: NowPlayingRequest) -> DisplayResult:
         config = self._config_store.config.music
         style = request.style or config.default_style
         show_title = request.shows_title(config.show_track_title)
@@ -119,7 +151,17 @@ class NowPlayingService:
                 and current.content_key == key
                 and not current.expired(now)
             ):
-                updated = await self._display.extend_expiry(key, expires_at)
+                if (
+                    request.ttl_seconds is None
+                    and expires_at is not None
+                    and current.expires_at is not None
+                ):
+                    expires_at = max(expires_at, current.expires_at)
+                updated = await self._display.extend_expiry(
+                    key,
+                    expires_at,
+                    details={"player": request.player} if request.player else None,
+                )
                 if updated is not None:
                     logger.debug(
                         "Now playing by %r is already displayed; expiry moved", request.artist
@@ -156,6 +198,7 @@ class NowPlayingService:
             "style": style,
             "artwork": origin,
             "duration_seconds": request.duration_seconds,
+            "player": request.player,
         }
         meta = DisplayMeta(
             source=SOURCE,

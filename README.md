@@ -80,12 +80,14 @@ Want it to refresh by itself? Turn on the scheduler in *Settings → Frame & sch
   scheduled refreshes, plus **Random Discovery** that occasionally digs up a forgotten photo.
   Entries are built from friendly presets and forms (people, albums, themes, posters...): no
   JSON to write.
+- **Your look**: two sliders set how colorful and contrasted photos are; album covers and
+  black-and-white photos keep their own rendering.
 - **Ambient context**: Home Assistant can say who is home, the weather or the season; the engine
   leans the playlist that way for a while, then forgets on its own.
 - **Battery frames**: in deep-sleep mode, new pictures wait in a queue and are delivered the
   moment the frame wakes up.
-- **Temporary pictures**: a poster or album cover shows for the length of the film or song,
-  then your slideshow comes back.
+- **Temporary pictures**: an album cover stays while the music plays, a poster for as long as
+  you ask, then your slideshow comes back.
 
 ## Learn more
 

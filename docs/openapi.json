@@ -595,7 +595,7 @@
           },
           "variants": {
             "default": "[{\"profile\": \"auto\", \"dither\": \"auto\"}]",
-            "description": "JSON list of up to 4 {profile, dither} objects",
+            "description": "JSON list of up to 4 objects: profile, dither and optionally photo_saturation, photo_contrast",
             "title": "Variants",
             "type": "string"
           }
@@ -2470,6 +2470,19 @@
             "description": "Protect the cover from scheduled refreshes for this long",
             "title": "Hold Minutes"
           },
+          "player": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who is playing, e.g. the media_player entity id. DELETE /api/display/now-playing?player=... then ends this player's cover only. A deduplicated request from another player takes the cover over",
+            "title": "Player"
+          },
           "position_seconds": {
             "anyOf": [
               {
@@ -2481,7 +2494,7 @@
                 "type": "null"
               }
             ],
-            "description": "Playback position (media_position)",
+            "description": "Playback position (media_position). Accepted but not used for the lifetime: players often still report the previous track's position",
             "title": "Position Seconds"
           },
           "push_to_fraimic": {
@@ -2856,6 +2869,34 @@
             ],
             "title": "Dither",
             "type": "string"
+          },
+          "photo_contrast": {
+            "anyOf": [
+              {
+                "maximum": 1.5,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Try a photo contrast (default: the saved eink.photo_contrast)",
+            "title": "Photo Contrast"
+          },
+          "photo_saturation": {
+            "anyOf": [
+              {
+                "maximum": 1.8,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Try a photo color intensity (default: the saved eink.photo_saturation)",
+            "title": "Photo Saturation"
           },
           "profile": {
             "default": "auto",
@@ -4500,7 +4541,7 @@
   "info": {
     "description": "\nFetch images from modular sources (Immich, TMDB posters, URLs), optimize them for a\ncolor eInk panel and push them to a Fraimic frame.\n\n**Authentication:** with `ADMIN_PASSWORD` set, every route except `/api/health`, the login\nand the public images needs a web UI session or the API key. With only `APP_API_KEY`, every\n`POST`/`PUT`/`DELETE` route and `/api/config` need the key. Send it as `X-API-Key`,\n`Authorization: Bearer <key>` or `?api_key=`; use **Authorize** above.\n",
     "title": "Smart Frame Engine",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5229,8 +5270,64 @@
       }
     },
     "/api/display/now-playing": {
+      "delete": {
+        "description": "Restore the previous image if an album cover is current.\n\nUnlike ``DELETE /api/queue/ephemeral`` this never ends a movie poster or a title card,\nand with ``player`` it leaves another player's cover alone. Idempotent: when there is\nnothing to end the answer is ``200`` with ``cancelled: false``.",
+        "operationId": "end_now_playing_api_display_now_playing_delete",
+        "parameters": [
+          {
+            "description": "Only end the cover if this player put it up",
+            "in": "query",
+            "name": "player",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only end the cover if this player put it up",
+              "title": "Player"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelOutcome"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "End the album cover (playback stopped)",
+        "tags": [
+          "display"
+        ]
+      },
       "post": {
-        "description": "Show the full, uncropped cover with the title, artist and album underneath.\n\nThe cover is ``artwork_base64`` / ``artwork_url`` when usable; otherwise (with\n``enrich_artwork``) a 1000x1000 cover is looked up on Deezer, then MusicBrainz / Cover\nArt Archive; otherwise a typographic card is shown.\n\nThe cover is **ephemeral** by default. It expires when the track should be over\n(``duration_seconds - position_seconds`` plus ``music.ttl_grace_seconds``, or\n``ttl_seconds``, or ``music.default_ttl_minutes``) and on\n``DELETE /api/queue/ephemeral``; the previous image then comes back. Sending the track\nthat is already displayed only moves its expiry (``deduplicated: true``), so Home\nAssistant can call this on every attribute change.",
+        "description": "Show the full, uncropped cover with the title, artist and album underneath.\n\nThe cover is ``artwork_base64`` / ``artwork_url`` when usable; otherwise (with\n``enrich_artwork``) a 1000x1000 cover is looked up on Deezer, then MusicBrainz / Cover\nArt Archive; otherwise a typographic card is shown.\n\nThe cover is **ephemeral** by default: the previous image comes back on\n``DELETE /api/display/now-playing`` (playback stopped) or\n``DELETE /api/queue/ephemeral``, and otherwise expires after ``ttl_seconds``, else the\ntrack length (``duration_seconds`` plus ``music.ttl_grace_seconds``), else\n``music.default_ttl_minutes``. Sending the track or album that is already displayed only\nmoves its expiry (``deduplicated: true``), never earlier unless ``ttl_seconds`` is given,\nso Home Assistant can call this on every attribute change.",
         "operationId": "display_now_playing_api_display_now_playing_post",
         "requestBody": {
           "content": {

@@ -162,9 +162,6 @@ def create_app(settings: EnvSettings | None = None) -> FastAPI:
         tmdb = TmdbProvider(config_store, image_fetcher)
         poster_resolver = PosterResolver(tmdb, image_fetcher, config_store, settings.assets_dir)
         artwork = ArtworkResolver(config_store, image_fetcher)
-        now_playing = NowPlayingService(
-            config_store, display, current_store, image_fetcher, artwork
-        )
         scheduler = SchedulerService(
             settings.scheduler_state_path,
             config_store,
@@ -181,6 +178,9 @@ def create_app(settings: EnvSettings | None = None) -> FastAPI:
             delivery,
             clear_hold=scheduler.clear_hold,
             refresh=lambda: scheduler.run_in_background("revert"),
+        )
+        now_playing = NowPlayingService(
+            config_store, display, current_store, image_fetcher, artwork, ephemeral
         )
 
         app.state.config_store = config_store

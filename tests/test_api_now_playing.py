@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 from datetime import UTC, datetime, timedelta
@@ -67,8 +68,8 @@ def test_provided_artwork_is_rendered_with_the_album_template(make_client: Clien
     assert image["details"]["artwork"] == "provided"
     assert image["ephemeral"] is True
     expires = datetime.fromisoformat(image["expires_at"])
-    # 500 s left in the track + 30 s grace
-    assert before + timedelta(seconds=525) < expires < datetime.now(UTC) + timedelta(seconds=535)
+    # the whole track (545 s) + 300 s grace; the position is ignored
+    assert before + timedelta(seconds=840) < expires < datetime.now(UTC) + timedelta(seconds=850)
     assert body["delivery"]["status"] == "queued"
     assert client.get("/api/queue").json()["pending"]["ephemeral"] is True
 
@@ -254,8 +255,9 @@ def test_request_validation(make_client: ClientFactory) -> None:
     ("fields", "expected"),
     [
         ({"ttl_seconds": 90, "duration_seconds": 300}, timedelta(seconds=90)),
-        ({"duration_seconds": 200, "position_seconds": 50}, timedelta(seconds=180)),
-        ({"duration_seconds": 200, "position_seconds": 250}, timedelta(minutes=10)),
+        # A position left over from the previous track must not shorten the lifetime.
+        ({"duration_seconds": 200, "position_seconds": 195}, timedelta(seconds=500)),
+        ({"duration_seconds": 200, "position_seconds": 250}, timedelta(seconds=500)),
         ({}, timedelta(minutes=10)),
     ],
 )
@@ -289,3 +291,169 @@ def test_shows_title_rules() -> None:
     single = NowPlayingRequest(title="t", artist="a")
     assert single.shows_title(False) is True
     assert NowPlayingRequest(artist="a", album="x").shows_title(True) is False
+
+
+def expiry(body: Any) -> datetime:
+    return datetime.fromisoformat(body["image"]["expires_at"])
+
+
+def upload_base(client: TestClient) -> str:
+    response = client.post(
+        "/api/display/upload",
+        files={"file": ("photo.png", png_bytes((90, 160, 60)), "image/png")},
+    )
+    assert response.status_code == 200, response.text
+    return str(response.json()["image"]["sha256"])
+
+
+def current_sha(client: TestClient) -> str:
+    return str(client.get("/api/status").json()["current_image"]["sha256"])
+
+
+def stop(client: TestClient, **params: str) -> Any:
+    response = client.delete("/api/display/now-playing", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@respx.mock
+def test_a_repeat_never_shortens_the_lifetime_unless_a_ttl_asks_for_it(
+    make_client: ClientFactory,
+) -> None:
+    frame_asleep()
+    respx.get("https://ha.test/c.jpg").respond(content=png_bytes())
+    client = music_client(make_client)
+    fields = {"album": "Kind of Blue", "artwork_url": "https://ha.test/c.jpg"}
+    first = play(client, duration_seconds=600, **fields)
+
+    shorter = play(client, title="Blue in Green", duration_seconds=90, **fields)
+    assert shorter["deduplicated"] is True
+    assert expiry(shorter) == expiry(first)
+    assert expiry(play(client, **fields)) == expiry(first)  # no duration: the default is shorter
+
+    longer = play(client, duration_seconds=900, **fields)
+    assert expiry(longer) > expiry(first)
+
+    explicit = play(client, ttl_seconds=60, **fields)
+    assert expiry(explicit) < expiry(first)
+
+
+@respx.mock
+def test_deduplicated_requests_also_count_for_the_scheduler(make_client: ClientFactory) -> None:
+    frame_asleep()
+    respx.get("https://ha.test/c.jpg").respond(content=png_bytes())
+    client = music_client(make_client)
+    fields = {"album": "Kind of Blue", "artwork_url": "https://ha.test/c.jpg"}
+    play(client, hold_minutes=1, **fields)
+
+    assert play(client, hold_minutes=120, **fields)["deduplicated"] is True
+
+    hold = client.get("/api/status").json()["scheduler"]["hold_until"]
+    assert datetime.fromisoformat(hold) > datetime.now(UTC) + timedelta(minutes=100)
+
+
+@respx.mock
+def test_stop_restores_the_previous_image_and_drops_the_queued_cover(
+    make_client: ClientFactory,
+) -> None:
+    frame_asleep()
+    respx.get("https://ha.test/c.jpg").respond(content=png_bytes())
+    client = music_client(make_client)
+    base = upload_base(client)
+    play(client, artwork_url="https://ha.test/c.jpg", player="media_player.kitchen")
+    assert current_sha(client) != base
+
+    outcome = stop(client, player="media_player.kitchen")
+
+    assert outcome["cancelled"] and outcome["dropped_pending"] and outcome["reverted"]
+    assert current_sha(client) == base
+    assert client.get("/api/queue").json()["pending"]["sha256"] == base
+    assert stop(client)["cancelled"] is False  # idempotent
+
+
+@respx.mock
+def test_stop_without_a_player_ends_any_cover(make_client: ClientFactory) -> None:
+    frame_asleep()
+    respx.get("https://ha.test/c.jpg").respond(content=png_bytes())
+    client = music_client(make_client)
+    base = upload_base(client)
+    play(client, artwork_url="https://ha.test/c.jpg", player="media_player.kitchen")
+
+    assert stop(client)["reverted"] is True
+    assert current_sha(client) == base
+
+
+@respx.mock
+@pytest.mark.parametrize("other", ["media_player.bedroom", "", "  "])
+def test_stop_leaves_the_cover_of_another_player(make_client: ClientFactory, other: str) -> None:
+    frame_asleep()
+    respx.get("https://ha.test/c.jpg").respond(content=png_bytes())
+    client = music_client(make_client)
+    upload_base(client)
+    play(client, artwork_url="https://ha.test/c.jpg", player="media_player.kitchen")
+    cover = current_sha(client)
+
+    outcome = stop(client, player=other)
+
+    assert outcome["cancelled"] is False and outcome["dropped_pending"] is False
+    assert current_sha(client) == cover
+    assert client.get("/api/queue").json()["pending"]["sha256"] == cover
+
+
+@respx.mock
+def test_a_deduplicated_request_takes_the_cover_over(make_client: ClientFactory) -> None:
+    frame_asleep()
+    respx.get("https://ha.test/c.jpg").respond(content=png_bytes())
+    client = music_client(make_client)
+    upload_base(client)
+    fields = {"album": "Kind of Blue", "artwork_url": "https://ha.test/c.jpg"}
+    play(client, player="media_player.kitchen", **fields)
+
+    taken = play(client, player="media_player.bedroom", **fields)
+    assert taken["deduplicated"] is True
+    assert taken["image"]["details"]["player"] == "media_player.bedroom"
+    # A request that names no player keeps the owner.
+    assert play(client, **fields)["image"]["details"]["player"] == "media_player.bedroom"
+
+    assert stop(client, player="media_player.kitchen")["cancelled"] is False
+    assert stop(client, player="media_player.bedroom")["cancelled"] is True
+
+
+def test_stop_never_ends_another_kind_of_temporary_image(make_client: ClientFactory) -> None:
+    client = music_client(make_client)
+    upload_base(client)
+    response = client.post(
+        "/api/display/title-card", json={"title": "Dinner is ready", "ephemeral": True}
+    )
+    assert response.status_code == 200, response.text
+    card = current_sha(client)
+
+    assert stop(client)["cancelled"] is False
+    assert current_sha(client) == card
+    assert client.get("/api/queue").json()["pending"]["sha256"] == card
+
+
+def test_stop_requires_the_api_key(make_client: ClientFactory) -> None:
+    client = make_client(app_api_key="music-key")
+    assert client.delete("/api/display/now-playing").status_code == 401
+    response = client.delete("/api/display/now-playing", headers={"X-API-Key": "music-key"})
+    assert response.status_code == 200
+
+
+@respx.mock
+def test_concurrent_requests_render_the_cover_once(make_client: ClientFactory) -> None:
+    frame_asleep()
+    cover = respx.get("https://ha.test/c.jpg").respond(content=png_bytes())
+    client = music_client(make_client)
+    service = client.app.state.now_playing_service  # type: ignore[attr-defined]
+    request = NowPlayingRequest(
+        artist="Miles Davis", album="Kind of Blue", artwork_url="https://ha.test/c.jpg"
+    )
+
+    async def twice() -> list[bool]:
+        results = await asyncio.gather(service.show(request), service.show(request))
+        return [result.deduplicated for result in results]
+
+    assert client.portal is not None
+    assert client.portal.call(twice) == [False, True]
+    assert cover.call_count == 1

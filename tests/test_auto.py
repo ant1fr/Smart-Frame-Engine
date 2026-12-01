@@ -208,3 +208,30 @@ def test_image_bytes_round_trip_through_auto() -> None:
 
 def test_auto_module_exports_its_thresholds() -> None:
     assert 0 < auto.SMOOTH_PHOTO_SHARE < 1 and auto.GRAPHIC_MAX_COLORS > 0
+
+
+@pytest.mark.parametrize("context", ["poster", "album", "title_card"])
+def test_the_photo_look_is_neutralized_outside_photos(context: Any) -> None:
+    eink = EinkConfig(profile="vivid", photo_saturation=1.6, photo_contrast=1.3)
+    resolved, decision = resolve(eink, context, None)
+    assert (resolved.photo_saturation, resolved.photo_contrast) == (1.0, 1.0)
+    assert not any("photo look" in reason for reason in decision.reasons)
+
+
+def test_the_photo_look_is_kept_and_explained_for_photos() -> None:
+    resolved, decision = resolve(EinkConfig(profile="photo", photo_saturation=1.5), "photo", None)
+    assert (resolved.photo_saturation, resolved.photo_contrast) == (1.5, 1.1)
+    assert "photo look: color x1.50, contrast x1.10" in decision.reasons
+
+
+@pytest.mark.parametrize(
+    "eink",
+    [
+        EinkConfig(profile="official"),
+        EinkConfig(profile="bw"),
+        EinkConfig(profile="photo", photo_saturation=1.0, photo_contrast=1.0),
+    ],
+)
+def test_the_photo_look_is_not_mentioned_when_it_changes_nothing(eink: EinkConfig) -> None:
+    _, decision = resolve(eink, "photo", None)
+    assert not any("photo look" in reason for reason in decision.reasons)

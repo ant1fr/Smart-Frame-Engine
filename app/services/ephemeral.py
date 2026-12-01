@@ -162,10 +162,29 @@ class EphemeralService:
         )
 
     # --- Operations -----------------------------------------------------------------------
-    async def cancel(self) -> CancelOutcome:
-        """End the ephemeral image now: drop it from the queue and restore the previous one."""
+    async def cancel(
+        self, *, matching: Callable[[CurrentImageMeta], bool] | None = None
+    ) -> CancelOutcome:
+        """End the ephemeral image now: drop it from the queue and restore the previous one.
+
+        Args:
+            matching: Only end the current ephemeral image if it satisfies this predicate;
+                otherwise nothing at all is touched, the upload queue included.
+        """
         async with self._lock:
-            dropped = await self._delivery.cancel_ephemeral()
+            meta = self._current.meta
+            if matching is not None and (meta is None or not meta.ephemeral or not matching(meta)):
+                return CancelOutcome(
+                    cancelled=False,
+                    dropped_pending=False,
+                    reverted=False,
+                    pushed_base=False,
+                    refreshing=False,
+                    image=meta,
+                )
+            # With a predicate, drop only the matched image: a newer one may be queued by now.
+            only = meta.sha256 if matching is not None and meta is not None else None
+            dropped = await self._delivery.cancel_ephemeral(sha256=only)
             meta = self._current.meta
             if meta is None or not meta.ephemeral:
                 return CancelOutcome(
