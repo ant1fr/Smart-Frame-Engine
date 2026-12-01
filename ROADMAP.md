@@ -40,7 +40,12 @@ priorities follow what people actually use. Ideas are welcome in
       ([`Smart-Frame-Engine-HA`](https://github.com/ant1fr/Smart-Frame-Engine-HA)) with Zeroconf
       discovery, entities, services and blueprints, installable through HACS as a custom repository
 
-## v1.3.0: Editorial templates
+## v1.3.0: playback control (done)
+
+- [x] One call ends a player's album cover or movie poster when playback stops
+- [x] The poster already on screen is not sent again when playback resumes
+
+## v1.4.0: Editorial templates
 
 New picture types built from data instead of photos, in the same Spectra 6-friendly style:
 
@@ -50,7 +55,7 @@ New picture types built from data instead of photos, in the same Spectra 6-frien
 - [ ] **Collage**: several photos composed on one frame
 - [ ] Template picker in the playground and the Smart Mix, so cards can join the rotation
 
-## v1.4.0: GenAI and custom engines
+## v1.5.0: GenAI and custom engines
 
 - [ ] **Custom engines**: a documented plugin interface for your own image sources (beyond Immich
       and TMDB), starting with a local-folder and a URL/RSS source

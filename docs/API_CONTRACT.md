@@ -17,7 +17,7 @@ every authentication mode), so it works before any key or password is configured
 ```json
 {
   "status": "ok",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "api_version": 1,
   "min_api_version": 1,
   "instance_id": "3f2b8c1e-5d0a-4c7e-9b61-0a1d2e3f4a5b",
@@ -67,6 +67,7 @@ one to a real endpoint. Within a contract version they are only ever **added**.
 | `now_playing` | `POST /api/display/now-playing` | Show an album cover with artist and album. |
 | `now_playing_dedup` | `POST /api/display/now-playing` | Resending tracks of the same album only extends the expiry (response `deduplicated: true`). |
 | `now_playing_stop` | `DELETE /api/display/now-playing` | Report that playback stopped: the album cover (of one `player`) ends and the previous image comes back. `player` is accepted by `POST /api/display/now-playing`. |
+| `playback_stop` | `DELETE /api/display/playback` | Report that a `player` stopped, in one call: its album cover or poster ends and the previous image comes back. `player` is accepted by `POST /api/display/tmdb` too, and resending the poster on screen only extends its expiry (response `deduplicated: true`). |
 | `playground` | `POST /api/playground/render` | Render without storing or pushing. |
 | `random_discovery` | `PUT /api/config` (`smart_mix.discovery_share`) | Occasional whole-library surprise photo. |
 | `smart_mix` | `GET /api/smart-mix` | Inspect the weighted playlist. |
@@ -163,6 +164,7 @@ Generated from `openapi.json` by `scripts/export_openapi.py`; do not edit by han
 | `POST` | `/api/display/media` | Display a poster (alias of /api/display/tmdb) |
 | `POST` | `/api/display/now-playing` | Display the album cover of the track that is playing |
 | `DELETE` | `/api/display/now-playing` | End the album cover (playback stopped) |
+| `DELETE` | `/api/display/playback` | End a player's album cover or poster (playback stopped) |
 | `POST` | `/api/display/smart-search` | Display a photo found by a contextual search |
 | `POST` | `/api/display/title-card` | Display a typographic card (title, subtitle, caption) |
 | `POST` | `/api/display/tmdb` | Display a movie or TV series poster |
@@ -223,6 +225,24 @@ capability list, `API_VERSION` or the Zeroconf record must update this file (inc
 changelog) and run `python scripts/export_openapi.py` (see `CLAUDE.md`).
 
 ## Contract Changelog
+
+### 1.5 (engine 1.3.0), additive
+
+- New capability `playback_stop`:
+  - `DELETE /api/display/playback?player=...` (`player` required) ends the temporary album
+    cover or poster that this player put up and restores the previous image. It waits for a
+    cover or poster still being displayed. Title cards, other players' pictures and
+    non-temporary images are never touched. Same body as `DELETE /api/queue/ephemeral`
+    (`cancelled: false` when there was nothing to end).
+  - `POST /api/display/tmdb` accepts an optional `player`, reported in the image `details`.
+    Older engines reject the field: send it only when the flag is present.
+  - Asking for the ephemeral poster already shown (same title, type, year, season and
+    language) no longer renders or sends it again: the expiry moves (never earlier unless
+    `ttl_minutes` is given), the response has `deduplicated: true` and a deduplicated request
+    from another player takes the poster over. A stand-in shown because TMDB was unreachable
+    is not deduplicated (`details.fallback_transient`).
+- `DELETE /api/display/now-playing` is unchanged and still never ends a poster.
+- No `api_version` change.
 
 ### 1.4 (engine 1.2.0), additive
 

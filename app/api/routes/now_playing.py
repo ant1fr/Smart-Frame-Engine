@@ -9,7 +9,8 @@ from fastapi import APIRouter, HTTPException, Query, Security
 from app.api.deps import NowPlayingServiceDep, SchedulerDep
 from app.core.auth import api_key_scheme
 from app.core.security import InvalidImageError
-from app.providers.music.models import MAX_PLAYER_LENGTH, NowPlayingRequest
+from app.providers.base import MAX_PLAYER_LENGTH, clean_player
+from app.providers.music.models import NowPlayingRequest
 from app.services.display import DisplayResult
 from app.services.ephemeral import CancelOutcome
 
@@ -78,5 +79,5 @@ async def end_now_playing(
     """
     if player is not None:
         # Normalized like NowPlayingRequest.player; blank must not mean "any player".
-        player = " ".join(player.split())
+        player = clean_player(player) or ""
     return await now_playing.stop(player)

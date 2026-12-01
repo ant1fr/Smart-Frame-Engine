@@ -48,6 +48,8 @@ from app.providers.tmdb.ranking import (
 logger = logging.getLogger(__name__)
 
 SOURCE: Final = "tmdb"
+#: Details flag of a fallback shown only because TMDB (or its image server) was unreachable.
+TRANSIENT_FALLBACK: Final = "fallback_transient"
 GLOBAL_FALLBACK_NAME: Final = "tmdb_fallback.png"
 #: Ranked posters tried before giving up on downloads.
 MAX_DOWNLOAD_ATTEMPTS: Final = 3
@@ -260,6 +262,8 @@ class PosterResolver:
             asset = self._title_card(request, reason)
         if asset is None:
             raise failure
+        if isinstance(failure, ProviderUnavailableError):
+            asset.details[TRANSIENT_FALLBACK] = True
         return asset
 
     async def _request_fallback(

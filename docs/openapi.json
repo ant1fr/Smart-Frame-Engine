@@ -2480,7 +2480,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who is playing, e.g. the media_player entity id. DELETE /api/display/now-playing?player=... then ends this player's cover only. A deduplicated request from another player takes the cover over",
+            "description": "Who is playing, e.g. the media_player entity id. DELETE /api/display/playback?player=... then ends this player's cover. A deduplicated request from another player takes the cover over",
             "title": "Player"
           },
           "position_seconds": {
@@ -4261,6 +4261,19 @@
             "title": "Media Type",
             "type": "string"
           },
+          "player": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who is playing, e.g. the media_player entity id. DELETE /api/display/playback?player=... then ends this player's poster. A deduplicated request from another player takes the poster over",
+            "title": "Player"
+          },
           "push_to_fraimic": {
             "default": true,
             "description": "Send to the frame; false only renders a preview",
@@ -4541,7 +4554,7 @@
   "info": {
     "description": "\nFetch images from modular sources (Immich, TMDB posters, URLs), optimize them for a\ncolor eInk panel and push them to a Fraimic frame.\n\n**Authentication:** with `ADMIN_PASSWORD` set, every route except `/api/health`, the login\nand the public images needs a web UI session or the API key. With only `APP_API_KEY`, every\n`POST`/`PUT`/`DELETE` route and `/api/config` need the key. Send it as `X-API-Key`,\n`Authorization: Bearer <key>` or `?api_key=`; use **Authorize** above.\n",
     "title": "Smart Frame Engine",
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5375,6 +5388,59 @@
         ]
       }
     },
+    "/api/display/playback": {
+      "delete": {
+        "description": "Restore the previous image if the current one is this player's cover or poster.\n\nOne call whatever the player had put up (``POST /api/display/now-playing`` or\n``/api/display/tmdb`` with the same ``player``). It waits for a cover or poster still\nbeing displayed, so it cannot overtake it. Title cards, other players' pictures and\nnon-temporary images are never touched. Idempotent: when there is nothing to end the\nanswer is ``200`` with ``cancelled: false``.",
+        "operationId": "end_playback_api_display_playback_delete",
+        "parameters": [
+          {
+            "description": "Who stopped playing: the ``player`` of the display requests",
+            "in": "query",
+            "name": "player",
+            "required": true,
+            "schema": {
+              "description": "Who stopped playing: the ``player`` of the display requests",
+              "maxLength": 255,
+              "minLength": 1,
+              "pattern": "\\S",
+              "title": "Player",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelOutcome"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "End a player's album cover or poster (playback stopped)",
+        "tags": [
+          "display"
+        ]
+      }
+    },
     "/api/display/smart-search": {
       "post": {
         "description": "Search the library by meaning, time or people and display the best fresh match.\n\nPhrases may use ``{season}``, ``{month_name}``, ``{month}`` and ``{year}`` placeholders.\nWithout a phrase, ``on_this_day`` or a date range is required.",
@@ -5476,7 +5542,7 @@
     },
     "/api/display/tmdb": {
       "post": {
-        "description": "Find the title on TMDB and show its best poster, uncropped, over a blurred backdrop.\n\nPosters are ranked for ``language`` (default ``tmdb.language``): exact language and\nregion first (``fr``/``FR``), then the same language, textless artwork, English, and\nanything else. When TMDB has no match or fails, ``fallback_base64`` / ``fallback_url``\n(e.g. the Home Assistant ``media_player`` picture) is used, then\n``/data/assets/tmdb_fallback.png``, then a typographic title card.\n\nBy default the poster is **ephemeral**: after ``ttl_minutes`` (default\n``tmdb.ephemeral_ttl_minutes``) or ``DELETE /api/queue/ephemeral`` the previous image comes\nback, and a deep-sleeping frame that wakes up later never receives an expired poster.",
+        "description": "Find the title on TMDB and show its best poster, uncropped, over a blurred backdrop.\n\nPosters are ranked for ``language`` (default ``tmdb.language``): exact language and\nregion first (``fr``/``FR``), then the same language, textless artwork, English, and\nanything else. When TMDB has no match or fails, ``fallback_base64`` / ``fallback_url``\n(e.g. the Home Assistant ``media_player`` picture) is used, then\n``/data/assets/tmdb_fallback.png``, then a typographic title card.\n\nBy default the poster is **ephemeral**: after ``ttl_minutes`` (default\n``tmdb.ephemeral_ttl_minutes``), on ``DELETE /api/display/playback`` (playback stopped) or\n``DELETE /api/queue/ephemeral`` the previous image comes back, and a deep-sleeping frame\nthat wakes up later never receives an expired poster. Asking for the poster that is already\ndisplayed (playback resumed, next episode of the season) only moves its expiry\n(``deduplicated: true``), never earlier unless ``ttl_minutes`` is given.",
         "operationId": "display_tmdb_api_display_tmdb_post",
         "requestBody": {
           "content": {
