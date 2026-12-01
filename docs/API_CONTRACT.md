@@ -17,7 +17,7 @@ every authentication mode), so it works before any key or password is configured
 ```json
 {
   "status": "ok",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "api_version": 1,
   "min_api_version": 1,
   "instance_id": "3f2b8c1e-5d0a-4c7e-9b61-0a1d2e3f4a5b",
