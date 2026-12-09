@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM python:3.11-slim
+FROM python:3.13-slim
 
 LABEL org.opencontainers.image.title="Smart Frame Engine" \
       org.opencontainers.image.description="Immich / TMDB images optimized for color eInk and pushed to a Fraimic frame" \
